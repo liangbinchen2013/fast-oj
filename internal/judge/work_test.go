@@ -1,6 +1,7 @@
 package judge
 
 import (
+	"bytes"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -72,6 +73,48 @@ func TestJudgeAcceptsCorrectProgram(t *testing.T) {
 	}
 	if !rep.Runs[0].IsSample || rep.Runs[1].IsSample {
 		t.Fatalf("sample flags lost: %+v", rep.Runs)
+	}
+}
+
+// 每道题自己的输出上限：1024KB 时 3000 字节的输出要 WA，调高到 8KB 后同一份程序要 AC；
+// 不设值走内建 1MB，也不能误伤。
+func TestPerProblemOutputLimit(t *testing.T) {
+	tool := requireToolchain(t)
+	requireRunnable(t)
+	const src = `#include <cstdio>
+int main(){ for(int i=0;i<3000;i++) putchar('a'); return 0; }`
+	cases := []Case{{Name: "1", Ordinal: 1, Score: 100, Expected: bytes.Repeat([]byte("a"), 3000)}}
+	run := func(limitKB int) Report {
+		return Judge(Task{SubmissionID: 1, PID: "P1", Language: "cpp", Source: src,
+			TimeLimitMS: 2000, MemLimitKB: 262144, OutputLimitKB: limitKB, Cases: cases},
+			tool, filepath.Join(t.TempDir(), "work"), nil, nil)
+	}
+
+	rep := run(1)
+	if rep.Verdict != WA || !strings.Contains(rep.Detail, "1024 bytes") {
+		t.Fatalf("1KB 上限 = %s（%s），要 WA 且说清 1024 bytes", rep.Verdict, rep.Detail)
+	}
+	if rep = run(8); rep.Verdict != AC {
+		t.Fatalf("8KB 上限 = %s（%s），要 AC", rep.Verdict, rep.Detail)
+	}
+	if rep = run(0); rep.Verdict != AC {
+		t.Fatalf("默认上限 = %s（%s），要 AC", rep.Verdict, rep.Detail)
+	}
+}
+
+// 文件 IO 的输出上限走 readCaseOutput 这条路，读的时候就要截断，不能先读进内存再判。
+func TestReadCaseOutputHonoursLimit(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "out"), bytes.Repeat([]byte("x"), 3000), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	body, tooBig, err := readCaseOutput(dir, "out", 1024)
+	if err != nil || !tooBig || len(body) != 1024 {
+		t.Fatalf("1KB 上限 = %d bytes, tooBig=%v, err=%v", len(body), tooBig, err)
+	}
+	body, tooBig, err = readCaseOutput(dir, "out", 8192)
+	if err != nil || tooBig || len(body) != 3000 {
+		t.Fatalf("8KB 上限 = %d bytes, tooBig=%v, err=%v", len(body), tooBig, err)
 	}
 }
 

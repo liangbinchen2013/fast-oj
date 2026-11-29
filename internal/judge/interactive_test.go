@@ -178,6 +178,18 @@ int main(){ long n; scanf("%ld",&n); printf("%ld\n", n+1); printf("thanks\n"); f
 
 // 走一遍 work.go 的分支表：交互器编不过时必须是判机故障，而不是把学生那份正确的代码
 // 退回逐字节比较（那才是真的悄悄改了判定口径）。
+// 选手输出超过题目上限时，交互器不能把它改回 AC。
+func TestInteractiveOutputOverflowIsWA(t *testing.T) {
+	d := Duo{
+		User:       Execution{Verdict: WA, Note: "output over 1024 bytes"},
+		Interactor: Execution{Exit: 0},
+	}
+	v, note := verdictForDuo(d)
+	if v != WA || !strings.Contains(note, "1024 bytes") {
+		t.Fatalf("输出溢出 = %s（%s），要 WA", v, note)
+	}
+}
+
 func TestInteractiveUncompilableIsJudgeError(t *testing.T) {
 	requireToolchain(t)
 	requireRunnable(t) // 同 TestBuildAuxReportsTheAuthorsBug：要的是编译器真的开口说话

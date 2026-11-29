@@ -16,28 +16,28 @@ var (
 )
 
 const (
-	MaxGroupName    = 60
-	MaxGroupIntro   = 5000
-	MaxGroupMembers = 200
+	MaxGroupName     = 60
+	MaxGroupIntro    = 5000
+	MaxGroupMembers  = 200
 	MaxGroupProblems = 500
 	// 一个人同时加入的团队数：团队不是群聊，别让列表被拉满。
 	MaxGroupsPerUser = 20
 )
 
 type Group struct {
-	ID           int64
-	Name         string
-	Intro        string
-	JoinCode     string
-	OwnerID      int64
-	OwnerHandle  string
-	OwnerName    string
-	Members      int
-	Problems     int
-	CreatedAt    int64
-	UpdatedAt    int64
-	Mine         bool
-	MyRole       string
+	ID          int64
+	Name        string
+	Intro       string
+	JoinCode    string
+	OwnerID     int64
+	OwnerHandle string
+	OwnerName   string
+	Members     int
+	Problems    int
+	CreatedAt   int64
+	UpdatedAt   int64
+	Mine        bool
+	MyRole      string
 }
 
 type GroupMember struct {
@@ -58,9 +58,9 @@ func (m GroupMember) Name() string {
 
 type GroupProblem struct {
 	Problem
-	AddedBy   string
-	AddedAt   int64
-	Solved    bool
+	AddedBy string
+	AddedAt int64
+	Solved  bool
 }
 
 const teamColumns = `t.id, t.name, t.intro, t.join_code, IFNULL(t.owner_id, 0),
@@ -318,6 +318,7 @@ func (db *DB) ListGroupProblems(ctx context.Context, teamID, viewerID int64) ([]
 		`SELECT p.id, p.pid, p.title, p.statement, p.time_limit_ms, p.mem_limit_kb, p.languages,
 			p.visible, IFNULL(p.owner_id, 0), p.created_at, p.updated_at, IFNULL(p.detail_level, 'diff'),
 			p.difficulty, IFNULL(p.source, ''), IFNULL(p.tags, ''), IFNULL(p.io_input, ''), IFNULL(p.io_output, ''),
+			IFNULL(p.output_limit_kb, 1024),
 			IFNULL(u.handle, ''), tp.created_at,
 			EXISTS(SELECT 1 FROM submissions s WHERE s.user_id=? AND s.problem_id=p.id AND s.verdict='AC')
 		 FROM team_problems tp JOIN problems p ON p.id=tp.problem_id
@@ -334,7 +335,7 @@ func (db *DB) ListGroupProblems(ctx context.Context, teamID, viewerID int64) ([]
 		var visible, solved int
 		if err := rows.Scan(&tp.ID, &tp.PID, &tp.Title, &tp.Statement, &tp.TimeLimitMS, &tp.MemLimitKB,
 			&langs, &visible, &tp.OwnerID, &tp.CreatedAt, &tp.UpdatedAt, &tp.DetailLevel,
-			&tp.Difficulty, &tp.Source, &tags, &tp.InputFile, &tp.OutputFile,
+			&tp.Difficulty, &tp.Source, &tags, &tp.InputFile, &tp.OutputFile, &tp.OutputLimitKB,
 			&tp.AddedBy, &tp.AddedAt, &solved); err != nil {
 			return nil, err
 		}

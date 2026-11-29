@@ -74,14 +74,18 @@ func (u User) TagSuffix() string {
 }
 
 type Problem struct {
-	ID          int64    `json:"id"`
-	PID         string   `json:"pid"`
-	Title       string   `json:"title"`
-	Statement   string   `json:"statement,omitempty"`
-	TimeLimitMS int      `json:"time_limit_ms"`
-	MemLimitKB  int      `json:"mem_limit_kb"`
-	Languages   []string `json:"languages,omitempty"`
-	Visible     bool     `json:"visible"`
+	ID          int64  `json:"id"`
+	PID         string `json:"pid"`
+	Title       string `json:"title"`
+	Statement   string `json:"statement,omitempty"`
+	TimeLimitMS int    `json:"time_limit_ms"`
+	MemLimitKB  int    `json:"mem_limit_kb"`
+	// OutputLimitKB bounds how much the program may print (or write to its output
+	// file) before the case is scored WA. Zero in a struct literal means the
+	// default 1MB; stored rows always carry a positive value.
+	OutputLimitKB int      `json:"output_limit_kb"`
+	Languages     []string `json:"languages,omitempty"`
+	Visible       bool     `json:"visible"`
 	// Difficulty 0 = 未标，1..5 是入门/普及/提高/省选/NOI 五档；Source 与 Tags 只在
 	// 题库页和题面上展示，不参与判题。
 	Difficulty int      `json:"difficulty"`

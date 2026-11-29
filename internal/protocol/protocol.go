@@ -9,11 +9,14 @@ const (
 	CapChecker    = "checker"    // 会现编并跑题目自带的判题器（SPJ）
 	CapInteractor = "interactor" // 会跑交互器（交互题）
 	CapFileIO     = "file_io"    // 认 input_file/output_file：把输入落盘、按输出文件比较
+	// CapOutputLimit 认 output_limit_kb：按题目自己的上限截断输出。老判机只认内建
+	// 1MB，遇到调高上限的题会把合法输出误判成 WA，所以这类工单不派给它。
+	CapOutputLimit = "output_limit"
 )
 
 // Capabilities 是**这一版**判机会做的事。它写在代码里而不是配置里：能让操作员调的就
 // 不是"我会不会"，而是谎。
-var Capabilities = []string{CapOptions, CapChecker, CapInteractor, CapFileIO}
+var Capabilities = []string{CapOptions, CapChecker, CapInteractor, CapFileIO, CapOutputLimit}
 
 // KnownCapability 报告这个词在词表里。服务器拿它校验自报的名单，不让一个拼错的词
 // 把整台判机的能力描述改掉。
@@ -77,6 +80,9 @@ type Task struct {
 	Source      string      `json:"source"`
 	TimeLimitMS int         `json:"time_limit_ms"`
 	MemLimitKB  int         `json:"mem_limit_kb"`
+	// OutputLimitKB 是这道题允许程序输出的最大长度（KB）。老判机不认识这个字段，
+	// 服务器只把非默认上限的工单派给自报 output_limit 的机器。
+	OutputLimitKB int `json:"output_limit_kb"`
 	// InputFile/OutputFile 是文件 IO 题的两个文件名；空表示 stdin/stdout。
 	// 旧判机不认这两个字段也不会自报 file_io，服务器不会把这类工单派给它。
 	InputFile  string `json:"input_file,omitempty"`

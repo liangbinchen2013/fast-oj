@@ -2,7 +2,7 @@
 <h1>{{.Data.PID}}　{{.Data.Title}}</h1>
 
 <p class="meta">
-  时限 <b>{{.Data.Time}}</b> · 内存 <b>{{.Data.Mem}}</b> · 语言 <b>{{.Data.LangText}}</b>
+  时限 <b>{{.Data.Time}}</b> · 内存 <b>{{.Data.Mem}}</b>{{if .Data.ShowOutput}} · 输出上限 <b>{{.Data.Output}}</b>{{end}} · 语言 <b>{{.Data.LangText}}</b>
   · 判题用例 <b>{{.Data.JudgedCases}}</b> · 分值 <b>{{.Data.TotalScore}}</b>
   · 通过 <b>{{.Data.Solved}}</b> 人 / 提交 <b>{{.Data.Submits}}</b> 次
   {{if .Data.InputFile}} · 文件 IO <b>{{.Data.InputFile}}</b> → <b>{{.Data.OutputFile}}</b>{{end}}

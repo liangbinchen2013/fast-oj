@@ -43,7 +43,8 @@ func (db *DB) ListFavoriteProblems(ctx context.Context, userID int64, limit int)
 	rows, err := db.SQL.QueryContext(ctx,
 		`SELECT p.id, p.pid, p.title, p.statement, p.time_limit_ms, p.mem_limit_kb, p.languages,
 			p.visible, IFNULL(p.owner_id, 0), p.created_at, p.updated_at, IFNULL(p.detail_level, 'diff'),
-			p.difficulty, IFNULL(p.source, ''), IFNULL(p.tags, ''), IFNULL(p.io_input, ''), IFNULL(p.io_output, '')
+			p.difficulty, IFNULL(p.source, ''), IFNULL(p.tags, ''), IFNULL(p.io_input, ''), IFNULL(p.io_output, ''),
+			IFNULL(p.output_limit_kb, 1024)
 		 FROM favorites f JOIN problems p ON p.id=f.problem_id
 		 WHERE f.user_id=? ORDER BY f.created_at DESC, f.problem_id DESC LIMIT ?`, userID, limit)
 	if err != nil {

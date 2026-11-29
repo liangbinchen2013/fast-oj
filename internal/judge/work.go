@@ -23,12 +23,13 @@ type Case struct {
 
 // Task is the work order for one submission.
 type Task struct {
-	SubmissionID int64
-	PID          string
-	Language     string
-	Source       string
-	TimeLimitMS  int
-	MemLimitKB   int
+	SubmissionID  int64
+	PID           string
+	Language      string
+	Source        string
+	TimeLimitMS   int
+	MemLimitKB    int
+	OutputLimitKB int
 	// SPJ 是题目自带、已经编好的判题器命令行；空表示按标准输出与答案宽松比。
 	// 命令行而不是路径：解释型判题器要 "<解释器> <源码>" 两段。
 	SPJ []string
@@ -213,7 +214,8 @@ func Judge(task Task, tool Tool, dir string, drop *DropTo, onProgress Progress) 
 		}
 	}
 
-	runLimits := Limits{TimeMS: task.TimeLimitMS, MemKB: task.MemLimitKB, RunAs: drop}
+	runLimits := Limits{TimeMS: task.TimeLimitMS, MemKB: task.MemLimitKB,
+		OutputBytes: outputLimitBytes(task.OutputLimitKB), RunAs: drop}
 	argv := tool.RunArgs(userDir)
 	if !tool.Compiles() && !strings.Contains(strings.Join(tool.Run, " "), "{src}") {
 		// 解释器把源码接在命令行末尾；Run 里已经写了 {src} 的（Python 要在源码之前
@@ -261,14 +263,14 @@ func Judge(task Task, tool Tool, dir string, drop *DropTo, onProgress Progress) 
 			v = ex.Verdict
 			out := ex.Stdout
 			if v == AC && task.OutputFile != "" {
-				body, tooBig, err := readCaseOutput(userDir, task.OutputFile)
+				body, tooBig, err := readCaseOutput(userDir, task.OutputFile, outputLimitBytes(task.OutputLimitKB))
 				switch {
 				case errors.Is(err, os.ErrNotExist):
 					v, note = WA, "程序没有生成输出文件 "+task.OutputFile
 				case err != nil:
 					v, note = WA, "读取输出文件 "+task.OutputFile+" 失败: "+err.Error()
 				case tooBig:
-					v, note = WA, "输出文件超过 "+strconv.Itoa(MaxOutput)+" 字节"
+					v, note = WA, "输出文件超过 "+strconv.Itoa(outputLimitBytes(task.OutputLimitKB))+" 字节"
 				default:
 					out = body
 				}
@@ -335,8 +337,8 @@ func Judge(task Task, tool Tool, dir string, drop *DropTo, onProgress Progress) 
 
 // readCaseOutput 读文件 IO 题的输出。它只认普通文件：一个 fifo 或设备文件能让
 // 判定这一步永远读下去，而程序已经退出，那会把整台判机钉死在一道题上。
-// 超过 MaxOutput 的输出已经不可能与答案相同，按 WA 处理，读也只读这么一点。
-func readCaseOutput(dir, name string) (body []byte, tooBig bool, err error) {
+// 超过这道题自己的上限的输出已经不可能与答案相同，按 WA 处理，读也只读这么一点。
+func readCaseOutput(dir, name string, limit int) (body []byte, tooBig bool, err error) {
 	path := filepath.Join(dir, name)
 	info, err := os.Lstat(path)
 	if err != nil {
@@ -350,12 +352,15 @@ func readCaseOutput(dir, name string) (body []byte, tooBig bool, err error) {
 		return nil, false, err
 	}
 	defer f.Close()
-	body, err = io.ReadAll(io.LimitReader(f, MaxOutput+1))
+	if limit <= 0 {
+		limit = MaxOutput
+	}
+	body, err = io.ReadAll(io.LimitReader(f, int64(limit)+1))
 	if err != nil {
 		return nil, false, err
 	}
-	if len(body) > MaxOutput {
-		return body[:MaxOutput], true, nil
+	if len(body) > limit {
+		return body[:limit], true, nil
 	}
 	return body, false, nil
 }

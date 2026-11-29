@@ -17,10 +17,11 @@ type ClaimedTask struct {
 	Language     string
 	// Options is the version selection this submission asked for ("std=c++14,O=0");
 	// empty means the judge box's own default.
-	Options     string
-	Source      string
-	TimeLimitMS int
-	MemLimitKB  int
+	Options       string
+	Source        string
+	TimeLimitMS   int
+	MemLimitKB    int
+	OutputLimitKB int
 	// InputFile/OutputFile 是文件 IO 题的两个文件名；都空表示 stdin/stdout。
 	InputFile  string
 	OutputFile string
@@ -36,17 +37,20 @@ type Caps struct {
 	Checker    bool // 会现编并跑题目自带的判题器
 	Interactor bool // 会跑交互器
 	FileIO     bool // 认 input_file/output_file，把输入落盘并按输出文件比较
+	// OutputLimit 是认 output_limit_kb：老判机只会按内建的 1MB 截断，碰到调高过
+	// 上限的题会把它误判成 WA，所以这类工单只派给报了这一项的机器。
+	OutputLimit bool
 }
 
 // CapsAll 是"这台机器什么都会"。测试用它；生产里的 Caps 一律来自判机自报，
 // 没有一个服务器可以自己假设它会。
-var CapsAll = Caps{Options: true, Checker: true, Interactor: true, FileIO: true}
+var CapsAll = Caps{Options: true, Checker: true, Interactor: true, FileIO: true, OutputLimit: true}
 
 // Claims 报告这份工单这台机器判得了吗。判不了就不是"降级判"而是"别派给我"：
 // 一台旧判机不认识 options / checker / interactor / file_io，派过去它会照自己那套编、
 // 按逐字节比较判，然后正常回报成功——页面上那句「C++14 · O2 关」「本题由 SPJ 判定」
 // 就成了当着的谎。
-func (c Caps) Claims(t ClaimedTask, hasChecker, hasInteractor, hasFileIO bool) bool {
+func (c Caps) Claims(t ClaimedTask, hasChecker, hasInteractor, hasFileIO, hasOutputLimit bool) bool {
 	if t.Options != "" && !c.Options {
 		return false
 	}
@@ -57,6 +61,9 @@ func (c Caps) Claims(t ClaimedTask, hasChecker, hasInteractor, hasFileIO bool) b
 		return false
 	}
 	if hasFileIO && !c.FileIO {
+		return false
+	}
+	if hasOutputLimit && !c.OutputLimit {
 		return false
 	}
 	return true
@@ -88,10 +95,11 @@ func (db *DB) ClaimNext(ctx context.Context, judgeID int64, caps Caps) (ClaimedT
 		                          WHERE jp.problem_id=s.problem_id AND jp.kind='interactor'
 		                    AND TRIM(jp.source)<>'') OR ?)
 		     AND (TRIM(COALESCE((SELECT p.io_input FROM problems p WHERE p.id=s.problem_id),''))='' OR ?)
+		     AND (IFNULL((SELECT p.output_limit_kb FROM problems p WHERE p.id=s.problem_id),1024)=1024 OR ?)
 		   ORDER BY s.id LIMIT 1)
 		 RETURNING id, problem_id, status`,
 		judgeID, nowMS(), boolInt(caps.Options), boolInt(caps.Checker), boolInt(caps.Interactor),
-		boolInt(caps.FileIO)).
+		boolInt(caps.FileIO), boolInt(caps.OutputLimit)).
 		Scan(&t.SubmissionID, &t.ProblemID, &status)
 	if err != nil {
 		return t, notFound(err)
@@ -104,11 +112,11 @@ func (db *DB) ClaimNext(ctx context.Context, judgeID int64, caps Caps) (ClaimedT
 	// the row.
 	err = db.SQL.QueryRowContext(ctx,
 		`SELECT s.language, s.options, s.source, p.pid, p.time_limit_ms, p.mem_limit_kb,
-		        IFNULL(p.io_input, ''), IFNULL(p.io_output, '')
+		        IFNULL(p.output_limit_kb, 1024), IFNULL(p.io_input, ''), IFNULL(p.io_output, '')
 		 FROM submissions s JOIN problems p ON p.id=s.problem_id
 		 WHERE s.id=? AND s.judge_id=?`, t.SubmissionID, judgeID).
 		Scan(&t.Language, &t.Options, &t.Source, &t.PID, &t.TimeLimitMS, &t.MemLimitKB,
-			&t.InputFile, &t.OutputFile)
+			&t.OutputLimitKB, &t.InputFile, &t.OutputFile)
 	if err != nil {
 		return t, notFound(err)
 	}

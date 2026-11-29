@@ -19,6 +19,7 @@ func (db *DB) ListReviewProblems(ctx context.Context, userID int64, limit int) (
 		`SELECT p.id, p.pid, p.title, p.statement, p.time_limit_ms, p.mem_limit_kb, p.languages,
 			p.visible, IFNULL(p.owner_id, 0), p.created_at, p.updated_at, IFNULL(p.detail_level, 'diff'),
 			p.difficulty, IFNULL(p.source, ''), IFNULL(p.tags, ''), IFNULL(p.io_input, ''), IFNULL(p.io_output, ''),
+			IFNULL(p.output_limit_kb, 1024),
 			COUNT(s.id), MAX(s.created_at),
 			(SELECT s2.verdict FROM submissions s2
 			  WHERE s2.user_id=? AND s2.problem_id=p.id
@@ -39,7 +40,7 @@ func (db *DB) ListReviewProblems(ctx context.Context, userID int64, limit int) (
 		var visible int
 		if err := rows.Scan(&r.ID, &r.PID, &r.Title, &r.Statement, &r.TimeLimitMS, &r.MemLimitKB,
 			&langs, &visible, &r.OwnerID, &r.CreatedAt, &r.UpdatedAt, &r.DetailLevel,
-			&r.Difficulty, &r.Source, &tags, &r.InputFile, &r.OutputFile,
+			&r.Difficulty, &r.Source, &tags, &r.InputFile, &r.OutputFile, &r.OutputLimitKB,
 			&r.Attempts, &r.LastAt, &r.LastVerdict); err != nil {
 			return nil, err
 		}

@@ -584,3 +584,45 @@ func TestQueueStatusOnEmptyQueue(t *testing.T) {
 		t.Fatalf("空队列该全是 0，拿到 %+v", q)
 	}
 }
+
+// 自定义输出上限的题不能派给只认内建 1MB 的旧判机：它会按 1MB 截断，把合法的大输出
+// 误判成 WA。默认上限的题不受影响。
+func TestClaimNextSkipsCustomOutputLimitForOldBox(t *testing.T) {
+	ctx := context.Background()
+	db, u, plain, _ := queueFixture(t)
+	custom := mustProblem(t, db, "POUT", "大输出题")
+	custom.OutputLimitKB = 4096
+	if _, err := db.UpdateProblem(ctx, custom); err != nil {
+		t.Fatal(err)
+	}
+
+	first := submitSomething(t, db, u, plain, "int main(){}")
+	second := submitSomething(t, db, u, custom, "int main(){}")
+
+	old, err := db.UpsertJudge(ctx, "box-no-output", []string{"cpp"}, nil, "", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	task, err := db.ClaimNext(ctx, old.ID, Caps{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if task.SubmissionID != first.ID || task.OutputLimitKB != DefaultOutputLimitKB {
+		t.Fatalf("默认上限的工单 = %+v", task)
+	}
+	if _, err := db.ClaimNext(ctx, old.ID, Caps{}); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("旧判机仍领到了自定义上限的 #%d：%v", second.ID, err)
+	}
+
+	box, err := db.UpsertJudge(ctx, "box-output", []string{"cpp"}, []string{"output_limit"}, "", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	task, err = db.ClaimNext(ctx, box.ID, Caps{OutputLimit: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if task.SubmissionID != second.ID || task.OutputLimitKB != 4096 {
+		t.Fatalf("会输出上限的判机领到 %+v", task)
+	}
+}

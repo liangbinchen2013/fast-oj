@@ -53,7 +53,8 @@ func (db *DB) TransferProblemOwner(ctx context.Context, problemID, ownerID int64
 
 const problemColumns = `id, pid, title, statement, time_limit_ms, mem_limit_kb, languages,
 		visible, IFNULL(owner_id, 0), created_at, updated_at, IFNULL(detail_level, 'diff'),
-			difficulty, IFNULL(source, ''), IFNULL(tags, ''), IFNULL(io_input, ''), IFNULL(io_output, '')`
+			difficulty, IFNULL(source, ''), IFNULL(tags, ''), IFNULL(io_input, ''), IFNULL(io_output, ''),
+			IFNULL(output_limit_kb, 1024)`
 
 func scanProblem(row scanner) (Problem, error) {
 	var (
@@ -64,7 +65,7 @@ func scanProblem(row scanner) (Problem, error) {
 	)
 	err := row.Scan(&p.ID, &p.PID, &p.Title, &p.Statement, &p.TimeLimitMS, &p.MemLimitKB,
 		&langs, &visibleFlag, &p.OwnerID, &p.CreatedAt, &p.UpdatedAt, &p.DetailLevel,
-		&p.Difficulty, &p.Source, &tags, &p.InputFile, &p.OutputFile)
+		&p.Difficulty, &p.Source, &tags, &p.InputFile, &p.OutputFile, &p.OutputLimitKB)
 	p.Languages = splitList(langs)
 	p.Tags = splitList(tags)
 	p.Visible = visibleFlag != 0
@@ -88,6 +89,29 @@ const (
 	MaxProblemTags   = 8
 	MaxProblemTagLen = 20
 )
+
+// 输出上限的口径：默认值与旧版判机的 1MB 一致，允许出题人为大输出题调高，
+// 但封顶 16MB——这是判机进程里一份缓冲区的成本，不该由出题人无上限决定。
+const (
+	DefaultOutputLimitKB = 1024
+	MinOutputLimitKB     = 1
+	MaxOutputLimitKB     = 16 << 10
+)
+
+// NormalizeOutputLimitKB makes zero (a Problem literal written before this field
+// existed) mean the default, and keeps direct store callers inside the bound.
+func NormalizeOutputLimitKB(kb int) int {
+	if kb <= 0 {
+		return DefaultOutputLimitKB
+	}
+	if kb < MinOutputLimitKB {
+		return MinOutputLimitKB
+	}
+	if kb > MaxOutputLimitKB {
+		return MaxOutputLimitKB
+	}
+	return kb
+}
 
 // NormalizeProblemTags 把表单原文变成库里的逗号串：去重、trim、中文逗号归一化。
 // 不合格就报错而不是静默丢——出题人以为贴上了标签，题面上却没有，比拒绝更糟。
@@ -120,12 +144,14 @@ func (db *DB) CreateProblem(ctx context.Context, p *Problem) (Problem, error) {
 	p.CreatedAt = now
 	p.UpdatedAt = now
 	p.DetailLevel = detailColumn(p.DetailLevel)
+	p.OutputLimitKB = NormalizeOutputLimitKB(p.OutputLimitKB)
 	res, err := db.SQL.ExecContext(ctx,
-		`INSERT INTO problems (pid, title, statement, time_limit_ms, mem_limit_kb, languages, visible, owner_id, created_at, updated_at, detail_level, difficulty, source, tags, io_input, io_output)
-		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		`INSERT INTO problems (pid, title, statement, time_limit_ms, mem_limit_kb, languages, visible, owner_id, created_at, updated_at, detail_level, difficulty, source, tags, io_input, io_output, output_limit_kb)
+		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		p.PID, p.Title, p.Statement, p.TimeLimitMS, p.MemLimitKB,
 		joinList(p.Languages), boolInt(p.Visible), nullInt64(p.OwnerID), p.CreatedAt, p.UpdatedAt,
-		detailColumn(p.DetailLevel), p.Difficulty, p.Source, joinList(p.Tags), p.InputFile, p.OutputFile)
+		detailColumn(p.DetailLevel), p.Difficulty, p.Source, joinList(p.Tags), p.InputFile, p.OutputFile,
+		p.OutputLimitKB)
 	if err != nil {
 		return Problem{}, conflict(err, "pid "+p.PID)
 	}
@@ -135,13 +161,14 @@ func (db *DB) CreateProblem(ctx context.Context, p *Problem) (Problem, error) {
 
 func (db *DB) UpdateProblem(ctx context.Context, p Problem) (Problem, error) {
 	p.UpdatedAt = nowMS()
+	p.OutputLimitKB = NormalizeOutputLimitKB(p.OutputLimitKB)
 	res, err := db.SQL.ExecContext(ctx,
 		`UPDATE problems SET pid=?, title=?, statement=?, time_limit_ms=?, mem_limit_kb=?, languages=?, visible=?, updated_at=?, detail_level=?,
-		   difficulty=?, source=?, tags=?, io_input=?, io_output=?
+		   difficulty=?, source=?, tags=?, io_input=?, io_output=?, output_limit_kb=?
 		 WHERE id=?`,
 		p.PID, p.Title, p.Statement, p.TimeLimitMS, p.MemLimitKB,
 		joinList(p.Languages), boolInt(p.Visible), p.UpdatedAt, detailColumn(p.DetailLevel),
-		p.Difficulty, p.Source, joinList(p.Tags), p.InputFile, p.OutputFile, p.ID)
+		p.Difficulty, p.Source, joinList(p.Tags), p.InputFile, p.OutputFile, p.OutputLimitKB, p.ID)
 	if err != nil {
 		return Problem{}, conflict(err, "pid "+p.PID)
 	}

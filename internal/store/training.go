@@ -149,6 +149,7 @@ func (db *DB) TrainingProblems(ctx context.Context, trainingID, viewerID int64, 
 	q := `SELECT p.id, p.pid, p.title, p.statement, p.time_limit_ms, p.mem_limit_kb, p.languages,
 		p.visible, IFNULL(p.owner_id, 0), p.created_at, p.updated_at, IFNULL(p.detail_level, 'diff'),
 		p.difficulty, IFNULL(p.source, ''), IFNULL(p.tags, ''), IFNULL(p.io_input, ''), IFNULL(p.io_output, ''),
+		IFNULL(p.output_limit_kb, 1024),
 		tp.position,
 		EXISTS(SELECT 1 FROM submissions s WHERE s.user_id=? AND s.problem_id=p.id AND s.verdict='AC')
 		FROM training_problems tp JOIN problems p ON p.id=tp.problem_id
@@ -170,7 +171,7 @@ func (db *DB) TrainingProblems(ctx context.Context, trainingID, viewerID int64, 
 		var visible, solved int
 		if err := rows.Scan(&tp.ID, &tp.PID, &tp.Title, &tp.Statement, &tp.TimeLimitMS, &tp.MemLimitKB,
 			&langs, &visible, &tp.OwnerID, &tp.CreatedAt, &tp.UpdatedAt, &tp.DetailLevel,
-			&tp.Difficulty, &tp.Source, &tags, &tp.InputFile, &tp.OutputFile,
+			&tp.Difficulty, &tp.Source, &tags, &tp.InputFile, &tp.OutputFile, &tp.OutputLimitKB,
 			&tp.Position, &solved); err != nil {
 			return nil, err
 		}

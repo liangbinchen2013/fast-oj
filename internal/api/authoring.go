@@ -29,13 +29,15 @@ const (
 // that is how people think about a limit, and stored in kilobytes because that
 // is what the judge measures against.
 type problemForm struct {
-	PID     string
-	Title   string
-	Detail  string
-	MemMB   float64
-	TimeMS  int
-	Langs   []string
-	Visible bool
+	PID    string
+	Title  string
+	Detail string
+	MemMB  float64
+	TimeMS int
+	// OutputKB bounds what the program may print; zero means the default.
+	OutputKB int
+	Langs    []string
+	Visible  bool
 	// Keep/Statement belong to the statement editor.
 	Statement string
 	// 难度/来源/标签只影响题库的阅读与筛选，不参与判题。
@@ -77,6 +79,14 @@ func parseProblemForm(r *http.Request) (problemForm, []string) {
 	} else {
 		f.MemMB = mb
 	}
+	// 旧表单没有这个字段：空值按默认走，只有填了非法值才拒绝。
+	if raw := strings.TrimSpace(r.FormValue("output_kb")); raw == "" {
+		f.OutputKB = store.DefaultOutputLimitKB
+	} else if kb, err := strconv.Atoi(raw); err != nil {
+		errs = append(errs, "最大输出要填整数 KB")
+	} else {
+		f.OutputKB = kb
+	}
 	if n, err := strconv.Atoi(strings.TrimSpace(r.FormValue("difficulty"))); err == nil {
 		f.Difficulty = n
 	}
@@ -108,6 +118,9 @@ func parseProblemForm(r *http.Request) (problemForm, []string) {
 	if f.memKB() <= 0 || f.memKB() > maxMemKB {
 		errs = append(errs, fmt.Sprintf("内存要 0.001..%d MB", maxMemKB/1024))
 	}
+	if f.OutputKB < store.MinOutputLimitKB || f.OutputKB > store.MaxOutputLimitKB {
+		errs = append(errs, fmt.Sprintf("最大输出要 %d..%d KB", store.MinOutputLimitKB, store.MaxOutputLimitKB))
+	}
 	for _, l := range f.Langs {
 		if !validLanguageTag(l) {
 			errs = append(errs, "语言标签不合法："+l)
@@ -126,6 +139,7 @@ func (f problemForm) apply(p *store.Problem) {
 	p.PID, p.Title, p.Statement = f.PID, f.Title, f.Statement
 	p.DetailLevel = detailLevel(f.Detail)
 	p.TimeLimitMS, p.MemLimitKB, p.Visible = f.TimeMS, f.memKB(), f.Visible
+	p.OutputLimitKB = f.OutputKB
 	p.Languages = f.Langs
 	p.Difficulty, p.Source = f.Difficulty, strings.TrimSpace(f.Source)
 	p.InputFile, p.OutputFile = f.InputFile, f.OutputFile
@@ -146,6 +160,7 @@ type editData struct {
 	PID, Title, Statement string
 	TimeMS                int
 	MemMB                 string
+	OutputKB              int
 	// Preview is Markdown already rendered through the app-wide pipeline, which is
 	// the only reason it is safe to hand to the template unescaped.
 	Preview        template.HTML
@@ -172,8 +187,8 @@ func newEditData(p store.Problem, isNew bool) editData {
 	d := editData{
 		PID: p.PID, Title: p.Title, Statement: p.Statement,
 		TimeMS: p.TimeLimitMS, Visible: p.Visible, IsNew: isNew,
-		MemMB: memMBText(p.MemLimitKB),
-		Key:   p.PID, Detail: detailLevel(p.DetailLevel), DetailOptions: detailOptions,
+		MemMB: memMBText(p.MemLimitKB), OutputKB: p.OutputLimitKB,
+		Key: p.PID, Detail: detailLevel(p.DetailLevel), DetailOptions: detailOptions,
 		Difficulty: p.Difficulty, DifficultyOptions: store.DifficultyOptions(),
 		Source: p.Source, Tags: strings.Join(p.Tags, ","),
 		InputFile: p.InputFile, OutputFile: p.OutputFile,
@@ -182,6 +197,7 @@ func newEditData(p store.Problem, isNew bool) editData {
 		// A brand new problem starts from the limits most OI problems use, so the
 		// common case is one field to fill rather than six.
 		d.TimeMS, d.MemMB, d.Visible = 1000, "256", true
+		d.OutputKB = store.DefaultOutputLimitKB
 		d.Action = "/problems"
 	} else {
 		d.Action = "/problems/" + url.PathEscape(p.PID)
@@ -239,6 +255,7 @@ func (d *editData) fillFromForm(f problemForm, errs []string) {
 	d.PID, d.Title, d.Statement = f.PID, f.Title, f.Statement
 	d.Detail = detailLevel(f.Detail)
 	d.TimeMS, d.Visible = f.TimeMS, f.Visible
+	d.OutputKB = f.OutputKB
 	d.Difficulty, d.Source, d.Tags = f.Difficulty, f.Source, f.Tags
 	d.InputFile, d.OutputFile = f.InputFile, f.OutputFile
 	d.MemMB = strings.TrimRight(strings.TrimRight(strconv.FormatFloat(f.MemMB, 'f', 3, 64), "0"), ".")

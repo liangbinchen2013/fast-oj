@@ -268,6 +268,9 @@ type problemContest struct {
 type problemData struct {
 	PID, Title string
 	Time, Mem  string
+	// Output is only shown when the author changed it from the 1MB default.
+	Output     string
+	ShowOutput bool
 	LangText   string
 	Langs      []string
 	// DifficultyText/Source/Tags 是题库的阅读信息，空或"未标"时模板不摆出来。
@@ -444,7 +447,9 @@ func (s *Server) problemPage(w http.ResponseWriter, r *http.Request, a actor, p 
 	s.page(w, r, http.StatusOK, p.PID+" "+p.Title, "problem", a.viewer(), msgOf(r), problemData{
 		PID: p.PID, Title: p.Title,
 		Time: formatMS(p.TimeLimitMS, false), Mem: formatKB(p.MemLimitKB, false),
-		LangText: langText, Langs: options, Versions: versionAxesFor(options),
+		Output:     formatKB(p.OutputLimitKB, false),
+		ShowOutput: p.OutputLimitKB != store.DefaultOutputLimitKB,
+		LangText:   langText, Langs: options, Versions: versionAxesFor(options),
 		DifficultyText: store.DifficultyLabel(p.Difficulty), Source: p.Source, Tags: p.Tags,
 		Mode:      modeBadge(programs),
 		InputFile: p.InputFile, OutputFile: p.OutputFile,

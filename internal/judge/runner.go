@@ -13,10 +13,14 @@ import (
 )
 
 const (
-	// MaxOutput is the per-stream cap. Past it whatever the program printed
-	// already cannot match the expected answer, so it is scored as WA.
+	// MaxOutput is the built-in per-stream cap, also the default for a problem
+	// that did not set its own. Past it whatever the program printed already
+	// cannot match the expected answer, so it is scored as WA.
 	MaxOutput = 1 << 20
-	MaxStderr = 1 << 16
+	// MaxOutputHard is the ceiling a problem's own limit may raise the cap to.
+	// It bounds one judge process's buffer, not the problem author's ambition.
+	MaxOutputHard = 16 << 20
+	MaxStderr     = 1 << 16
 	// timeSlackMS is how much longer than the problem's limit a run is allowed to
 	// keep going before the wall clock cuts it off. Without the slack a program at
 	// 1001ms of a 1000ms limit gets killed at the boundary and reports 1000ms; with
@@ -46,6 +50,8 @@ type DropTo struct{ UID, GID uint32 }
 type Limits struct {
 	TimeMS int
 	MemKB  int
+	// OutputBytes is the problem's own output cap. Zero means MaxOutput.
+	OutputBytes int
 	// MaxProcs bounds the process tree. Zero means the judge's default for a
 	// submission; compiling needs more headroom because the driver runs its back
 	// ends (cc1plus, as, ld) as children of the same job. The Windows job object
@@ -140,6 +146,27 @@ func killText(err error) string {
 	return err.Error()
 }
 
+// outputCapBytes turns a problem's KB setting into the byte cap one run uses.
+// Zero means the built-in default; the ceiling is enforced here as well so a
+// caller that skipped the store's normalization cannot open an unbounded buffer.
+func outputCapBytes(lim Limits) int {
+	if lim.OutputBytes <= 0 {
+		return MaxOutput
+	}
+	if lim.OutputBytes > MaxOutputHard {
+		return MaxOutputHard
+	}
+	return lim.OutputBytes
+}
+
+// outputLimitBytes is the same conversion for a Task's KB field.
+func outputLimitBytes(kb int) int {
+	if kb <= 0 {
+		return MaxOutput
+	}
+	return outputCapBytes(Limits{OutputBytes: kb * 1024})
+}
+
 // verdictFor decides the outcome of one finished run. The order is the meaning:
 // output that blew past the cap can no longer match the answer, a blown memory cap
 // explains a crash better than its exit code does, and a run that used more CPU
@@ -147,7 +174,7 @@ func killText(err error) string {
 func verdictFor(lim Limits, timeMS, memKB, exit int, overflowed bool) (Verdict, string) {
 	switch {
 	case overflowed:
-		return WA, "output over " + strconv.Itoa(MaxOutput) + " bytes"
+		return WA, "output over " + strconv.Itoa(outputCapBytes(lim)) + " bytes"
 	case lim.MemKB > 0 && memKB > lim.MemKB:
 		return MLE, ""
 	case lim.TimeMS > 0 && timeMS > lim.TimeMS:
@@ -211,7 +238,7 @@ func Run(argv []string, dir string, stdin []byte, lim Limits) Execution {
 	cmd := exec.Command(bin, argv[1:]...)
 	cmd.Dir = dir
 	cmd.Env = runEnv(dir)
-	stdout, stderr := newCappedBuffer(MaxOutput), newCappedBuffer(MaxStderr)
+	stdout, stderr := newCappedBuffer(outputCapBytes(lim)), newCappedBuffer(MaxStderr)
 	cmd.Stdout, cmd.Stderr = stdout, stderr
 	cmd.Stdin = bytes.NewReader(stdin)
 	// A grandchild that inherited the output pipe must not keep Wait busy after the

@@ -76,12 +76,12 @@ func startNote(err error, cmd *exec.Cmd) string {
 	return note
 }
 
-// fill 把一次 wait 的结果写进 Execution。verdictFor 拿到的是零值 Limits：时限与内存由
-// RunDuo 按"两侧之和"与"只算选手"这两条口径统一判，这一步只认退出码与实测值。
+// fill 把一次 wait 的结果写进 Execution。verdictFor 只拿到输出上限：时限与内存由
+// RunDuo 按"两侧之和"与"只算选手"这两条口径统一判，这一步只认退出码、实测值与溢出。
 //
 // st 是这一侧那一把的状态信道：牢房建成没有只从它上面读，不读 stderr——那一份是选手与
 // 交互器各自打印的，谁都能写出一句"OJ-JAIL:"（见 internal/jail 的 Status）。
-func (e *Execution) fill(w waitResult, out, errBuf *limitedBuffer, g Guard, st *jail.Status) {
+func (e *Execution) fill(w waitResult, out, errBuf *limitedBuffer, g Guard, st *jail.Status, outCap int) {
 	_, memKB := g.Measure()
 	timeMS := usageMS(w.state)
 	if timeMS < 0 {
@@ -102,7 +102,7 @@ func (e *Execution) fill(w waitResult, out, errBuf *limitedBuffer, g Guard, st *
 		e.Verdict, e.Note = IE, note
 		return
 	}
-	e.Verdict, e.Note = verdictFor(Limits{}, timeMS, memKB, e.Exit, out.Overflowed())
+	e.Verdict, e.Note = verdictFor(Limits{OutputBytes: outCap}, timeMS, memKB, e.Exit, out.Overflowed())
 	if e.Verdict == RE && w.err != nil {
 		e.Note = w.err.Error()
 	}
@@ -136,14 +136,14 @@ func stopBoth(userGuard, itxGuard Guard) {
 
 // finish 把两边的收尾写进 Duo。没收到的那一侧留成判机故障：判机不知道它去了哪里。
 func (d *Duo) finish(w duoWait, userOut, userErr, itxOut, itxErr *limitedBuffer,
-	userGuard, itxGuard Guard, userSt, itxSt *jail.Status) {
+	userGuard, itxGuard Guard, userSt, itxSt *jail.Status, userCap, itxCap int) {
 	if w.user != nil {
-		d.User.fill(*w.user, userOut, userErr, userGuard, userSt)
+		d.User.fill(*w.user, userOut, userErr, userGuard, userSt, userCap)
 	} else {
 		d.User.Verdict, d.User.Note = IE, orText(d.User.Note, "选手程序没能收尾")
 	}
 	if w.itx != nil {
-		d.Interactor.fill(*w.itx, itxOut, itxErr, itxGuard, itxSt)
+		d.Interactor.fill(*w.itx, itxOut, itxErr, itxGuard, itxSt, itxCap)
 	} else {
 		d.Interactor.Verdict, d.Interactor.Note = IE, orText(d.Interactor.Note, "交互器没能收尾")
 	}
@@ -197,7 +197,7 @@ func RunDuo(userArgv, interactorArgv []string, userDir, interactorDir string, us
 	// 搬运读到 EOF 就等于那一侧关掉了自己的标准输出，也就是那个进程已经收工。所以顺序是固定
 	// 的：先让两个搬运结束，再 Wait。反过来 Wait 会把管道关掉，尾巴上那几句对话就永久丢了，
 	// 而那份转写正是出争议时唯一的凭据。
-	userOut, userErr := newCappedBuffer(MaxOutput), newCappedBuffer(MaxStderr)
+	userOut, userErr := newCappedBuffer(outputCapBytes(userLim)), newCappedBuffer(MaxStderr)
 	itxOut, itxErr := newCappedBuffer(MaxOutput), newCappedBuffer(MaxStderr)
 
 	userCmd := exec.Command(userBin, userArgv[1:]...)
@@ -341,7 +341,8 @@ func RunDuo(userArgv, interactorArgv []string, userDir, interactorDir string, us
 	select {
 	case <-copiesDone:
 		w = grabAll(userCmd, itxCmd, 2*reapGrace)
-		d.finish(w, userOut, userErr, itxOut, itxErr, userGuard, itxGuard, userSt, itxSt)
+		d.finish(w, userOut, userErr, itxOut, itxErr, userGuard, itxGuard, userSt, itxSt,
+			outputCapBytes(userLim), MaxOutput)
 
 	case t := <-trip:
 		over := "交互器的内存超过它自己的上限 " + strconv.Itoa(interactorLim.MemKB) + "KB 还不止 " +
@@ -352,7 +353,8 @@ func RunDuo(userArgv, interactorArgv []string, userDir, interactorDir string, us
 		}
 		stopBoth(userGuard, itxGuard)
 		w = settle(2 * reapGrace)
-		d.finish(w, userOut, userErr, itxOut, itxErr, userGuard, itxGuard, userSt, itxSt)
+		d.finish(w, userOut, userErr, itxOut, itxErr, userGuard, itxGuard, userSt, itxSt,
+			outputCapBytes(userLim), MaxOutput)
 		if t.side == duoUser {
 			d.User.Verdict, d.User.MemKB, d.User.MemMin, d.User.Note = MLE, t.memKB, true, over
 		} else {
@@ -371,7 +373,8 @@ func RunDuo(userArgv, interactorArgv []string, userDir, interactorDir string, us
 		if w.user == nil || w.itx == nil {
 			note += "，而且有进程杀不掉"
 		}
-		d.finish(w, userOut, userErr, itxOut, itxErr, userGuard, itxGuard, userSt, itxSt)
+		d.finish(w, userOut, userErr, itxOut, itxErr, userGuard, itxGuard, userSt, itxSt,
+			outputCapBytes(userLim), MaxOutput)
 		d.User.Verdict, d.User.TimeMin, d.User.Note = TLE, true, note
 		d.TimeMS = d.User.TimeMS + d.Interactor.TimeMS
 		return d
@@ -415,6 +418,9 @@ func verdictForDuo(d Duo) (Verdict, string) {
 		return MLE, d.User.Note
 	case d.User.Verdict == TLE:
 		return TLE, orText(d.User.Note, "两侧用时之和超过了时限")
+	case d.User.Verdict == WA:
+		// fill 只在输出超过这道题的上限时给出 WA；交互器说什么都不能把它改回 AC。
+		return WA, orText(d.User.Note, "选手程序的输出超过了题面上限")
 	case !itxSaid:
 		// 交互器自己崩了或没跑完也落在这一条里：它没资格替这轮对话下判定。
 		return IE, "交互器没给出判定（退出码 " + strconv.Itoa(d.Interactor.Exit) +

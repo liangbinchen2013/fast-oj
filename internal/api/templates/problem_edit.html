@@ -25,6 +25,10 @@
       <label>内存上限（MB）</label>
       <input type="number" name="mem_mb" value="{{.Data.MemMB}}" min="0.001" max="4096" step="any" required>
     </div>
+    <div>
+      <label>最大输出（KB）</label>
+      <input type="number" name="output_kb" value="{{.Data.OutputKB}}" min="1" max="16384" step="1" required>
+    </div>
   </div>
 
   <label>标题</label>
