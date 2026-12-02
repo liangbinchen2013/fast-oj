@@ -69,6 +69,7 @@
 </header>
 <main id="main-content" tabindex="-1">
   {{if .Flash}}<p class="flash" role="status">{{.Flash}}</p>{{end}}
+  {{if .Notice}}<p class="flash" role="status">{{.Notice}}</p>{{end}}
   {{block "content" .}}（空白页）{{end}}
 </main>
 <footer class="top">

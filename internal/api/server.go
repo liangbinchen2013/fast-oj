@@ -46,6 +46,14 @@ type Server struct {
 	hits    hitCounters
 	bans    banCache
 	traffic trafficTable
+	// marks 与 limiter 是动态限流的两半（见 ratelimit.go）：名单里有什么，以及
+	// 每个地址的四个窗口账本。
+	marks   markCache
+	limiter rateLimiter
+	// markedRate / markedBurst 是标记地址的带宽口径（字节/秒、突发字节）。产品口径
+	// 是 1 KB/s；测试把这两个数开大，免得每个限流用例都要真等十几秒。
+	markedRate  float64
+	markedBurst float64
 	// disk 缓存整棵数据目录的统计：数一遍是磁盘上的活，状态页不该每次都付这笔钱。
 	disk diskCache
 	// muPublic guards the two IP-gate stamps: publicSeen throttles the once-a-minute
@@ -63,6 +71,7 @@ func New(cfg config.Config, log *slog.Logger, db *store.DB) *Server {
 		cfg: cfg, log: log, db: db, cases: casefs.New(cfg.DataDir),
 		attach: attachfs.New(cfg.DataDir),
 		cache:  &siteCache{}, started: time.Now(),
+		markedRate: defaultMarkedRate, markedBurst: defaultMarkedBurst,
 	}
 }
 
@@ -359,6 +368,10 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /admin/ips", s.handleIPs)
 	mux.HandleFunc("POST /admin/ips/ban", s.handleIPBanAdd)
 	mux.HandleFunc("POST /admin/ips/unban/{ip}", s.handleIPBanRemove)
+	// 动态限流：四个桶的配额、手动标记与解除（见 ratelimit.go）。
+	mux.HandleFunc("POST /admin/ips/rate", s.handleIPRateSave)
+	mux.HandleFunc("POST /admin/ips/marks", s.handleIPMarkAdd)
+	mux.HandleFunc("POST /admin/ips/marks/{ip}/remove", s.handleIPMarkRemove)
 	// 审计流水：只读，按 ip.manage 放行（能看安全态势的人）。
 	mux.HandleFunc("GET /admin/audit", s.handleAudit)
 	mux.HandleFunc("POST /problems/{key}/submit", s.handleSubmitForm)
@@ -484,9 +497,12 @@ func (s *Server) handleAbout(w http.ResponseWriter, r *http.Request) {
 		"  GET  /admin/claim             首次接管：用运维令牌给 admin 账号设网页密码（令牌用一次即作废，下一枚打印在日志）",
 		"  GET  /admin/perms             权限控制台（permission.manage）",
 		"  GET  /admin/stats             站点统计：人数、提交、人均、判定分布、GET/POST 请求量（stats.view）",
-		"  GET  /admin/ips               IP 封禁名单与按地址流量 Top20（ip.manage）",
-		"  POST /admin/ips/ban         封一个 IP 或 CIDR 网段（整站拦死）",
-		"  POST /admin/ips/unban/{ip}  解封",
+		"  GET  /admin/ips              IP 封禁、动态限流配额、被标记地址与按地址流量 Top20（ip.manage）",
+		"  POST /admin/ips/ban          封一个 IP 或 CIDR 网段（整站拦死）",
+		"  POST /admin/ips/unban/{ip}   解封",
+		"  POST /admin/ips/rate         保存四个窗口的配额（1s / 1min / 1h / 1day）",
+		"  POST /admin/ips/marks        手动标记一个地址：1 KB/s、同时 1 个请求",
+		"  POST /admin/ips/marks/{ip}/remove  解除标记",
 		"  GET  /admin/audit            安全审计流水（ip.manage）：谁在什么时候动了谁的权限、账号、题目与站点设置；只读、只追加",
 		"  POST /admin/perms/u/{handle}  授予/撤销/清除单项能力（要 2 分钟内确认过身份）",
 		"  POST /admin/perms/batch       批量授予/收回/恢复默认；可带有效天数（留空=永久）",

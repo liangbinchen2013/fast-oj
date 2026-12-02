@@ -117,7 +117,10 @@ type shell struct {
 	Site  store.SiteConfig
 	Me    *viewer
 	Flash string
-	Data  any
+	// Notice 是页面上方的系统处境提示（目前只有"IP 被标记"一条）。它和 Flash 分开：
+	// Flash 回答"刚才那次操作怎么了"，Notice 回答"这台机器现在是什么状态"。
+	Notice string
+	Data   any
 }
 
 type viewEngine struct {
@@ -206,7 +209,10 @@ func (s *Server) page(w http.ResponseWriter, r *http.Request, status int, title,
 	// 导航栏的封禁入口要同时满足"有这个能力"和"这一页现在有意义"，所以每次渲染时填。
 	s.injectIPGate(me, r)
 	section, _, _ := strings.Cut(strings.TrimPrefix(r.URL.Path, "/"), "/")
-	err := views.render(w, status, name, shell{Title: title, Section: section, Site: s.site(r.Context()), Me: me, Flash: flash, Data: data})
+	err := views.render(w, status, name, shell{
+		Title: title, Section: section, Site: s.site(r.Context()),
+		Me: me, Flash: flash, Notice: markNotice(r), Data: data,
+	})
 	if err != nil {
 		s.log.Error("template", "page", name, "err", err)
 		s.respondError(w, r, http.StatusInternalServerError, "page rendering failed")

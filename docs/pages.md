@@ -163,9 +163,12 @@
 | `GET` | `/admin/accounts/new` | `user.manage` | 批量建号：名单模式或「前缀 + 起始号 + 个数」 |
 | `POST` | `/admin/accounts` | `user.manage` | 一次建一批，初始密码只在这一个页面出现一次 |
 | `GET` | `/admin/stats` | `stats.view` | 站点统计：人数、提交、人均、通过率、判定分布、GET/POST 请求量 |
-| `GET` | `/admin/ips` | `ip.manage` | IP 封禁名单 + 按地址流量 Top20；来源全是 127.0.0.1 时自动收起 |
+| `GET` | `/admin/ips` | `ip.manage` | IP 封禁、动态限流配额、被标记的地址与按地址流量 Top20；来源全是 127.0.0.1 时自动收起 |
 | `POST` | `/admin/ips/ban` | `ip.manage` | 封一个 IP 或 CIDR 网段（整站 403；环回地址拒绝） |
 | `POST` | `/admin/ips/unban/{ip}` | `ip.manage` | 解封，缓存立即失效 |
+| `POST` | `/admin/ips/rate` | `ip.manage` | 保存四个窗口（1s / 1min / 1h / 1day）的配额；0 = 这一档不限 |
+| `POST` | `/admin/ips/marks` | `ip.manage` | 手动标记单个地址：1 KB/s、同时 1 个请求；选的桶决定标记时长 |
+| `POST` | `/admin/ips/marks/{ip}/remove` | `ip.manage` | 解除标记，恢复正常速度 |
 | `GET` | `/admin/audit` | `ip.manage` | 安全审计流水：谁在什么时候动了谁的权限、账号、题目、用例与站点设置；只读、只追加 |
 
 出题在浏览器里走：导航栏「出题」→ 填编号、标题、题面（可以「预览」看渲染效果，不保存）→ 保存后直接落到用例页，

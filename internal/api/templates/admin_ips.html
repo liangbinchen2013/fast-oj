@@ -1,5 +1,5 @@
 {{define "content"}}
-<h1>IP 封禁与流量</h1>
+<h1>IP 封禁、限流与流量</h1>
 
 {{if not .Data.Enabled}}
 <p class="flash">
@@ -57,6 +57,93 @@
   </tr>
   {{else}}
   <tr><td colspan="6">还没有封过任何地址。</td></tr>
+  {{end}}
+</table>
+</div>
+
+<h2>动态限流</h2>
+<p class="meta">一个地址在某个窗口里的访问次数超过配额，就被<b>标记</b>：响应压到
+  <b>1 KB/s</b>、同时只允许 <b>1 个请求</b>，页面顶部出现"请发工单"的提示。标记时长按
+  撞破的桶走：<b>1 秒桶 → 10 分钟，1 分钟桶 → 1 小时，1 小时桶 → 1 天，1 天桶 → 3 天</b>。
+  配额填 <b>0</b> 表示这一档不限；自动标记关掉之后，已经标上的地址仍按到期时间解除，
+  也可以随时在下面手动解除。计数活在内存里（本次运行以来），标记在库里、活得过重启。
+  <b>环回地址不参与限流</b>：同机反向代理后面所有访客都是它，标了等于整站慢下来。</p>
+{{if .Data.LimiterFull}}
+<p class="meta">注意：窗口账本已经记满 5000 个地址，新的来源地址不再计数（通常是有人在换地址刷）。
+  这和流量表的 5000 上限是同一个取舍：不设上限，统计功能自己会变成攻击面。</p>
+{{end}}
+<form method="post" action="/admin/ips/rate" class="row">
+  <input type="hidden" name="csrf" value="{{.Me.CSRF}}">
+  <div style="flex:0 1 10rem">
+    <label>自动标记</label>
+    <label><input type="checkbox" name="enabled" value="1"{{if .Data.Rate.Enabled}} checked{{end}}> 开启</label>
+  </div>
+  <div style="flex:1 1 8rem">
+    <label>1 秒桶（撞破标 10 分钟）</label>
+    <input type="number" name="per_second" min="0" max="1000000" step="1"
+           value="{{.Data.Rate.PerSecond}}" required>
+  </div>
+  <div style="flex:1 1 8rem">
+    <label>1 分钟桶（撞破标 1 小时）</label>
+    <input type="number" name="per_minute" min="0" max="1000000" step="1"
+           value="{{.Data.Rate.PerMinute}}" required>
+  </div>
+  <div style="flex:1 1 8rem">
+    <label>1 小时桶（撞破标 1 天）</label>
+    <input type="number" name="per_hour" min="0" max="1000000" step="1"
+           value="{{.Data.Rate.PerHour}}" required>
+  </div>
+  <div style="flex:1 1 8rem">
+    <label>1 天桶（撞破标 3 天）</label>
+    <input type="number" name="per_day" min="0" max="1000000" step="1"
+           value="{{.Data.Rate.PerDay}}" required>
+  </div>
+  <input type="submit" value="保存配额">
+</form>
+
+<h2>被标记的地址</h2>
+<p class="meta">手动标记是"先让它慢下来"：网段不行（会连带整段机房一起慢），环回不行（等于
+  把整站限速，连解除这一页都难打开）。重复标记同一地址会刷新时长与原因。</p>
+<form method="post" action="/admin/ips/marks" class="row">
+  <input type="hidden" name="csrf" value="{{.Me.CSRF}}">
+  <div style="flex:1 1 14rem">
+    <label>IP 地址</label>
+    <input type="text" name="ip" placeholder="203.0.113.9" autocomplete="off" spellcheck="false" required>
+  </div>
+  <div style="flex:0 1 12rem">
+    <label>标记时长</label>
+    <select name="bucket">
+      {{range .Data.Buckets}}<option value="{{.Key}}">{{.Label}}桶（{{.Mark}}）</option>{{end}}
+    </select>
+  </div>
+  <div style="flex:1 1 18rem">
+    <label>原因（只给管理员看，最多 200 字）</label>
+    <input type="text" name="note" maxlength="200" autocomplete="off">
+  </div>
+  <input type="submit" value="标记">
+</form>
+
+<div class="table-scroll" role="region" aria-label="数据表格" tabindex="0">
+<table>
+  <tr><th>地址</th><th>触发桶</th><th>标记时间</th><th>解除时间</th><th>原因</th><th>谁标的</th><th></th></tr>
+  {{range .Data.Marks}}
+  <tr>
+    <td><code>{{.IP}}</code></td>
+    <td>{{.BucketLabel}}</td>
+    <td class="meta">{{.Marked}}</td>
+    <td>{{.Until}}</td>
+    <td>{{if .Note}}{{.Note}}{{else}}—{{end}}</td>
+    <td>{{if .Creator}}{{.Creator}}{{else}}自动{{end}}</td>
+    <td>
+      <form class="inline" method="post" action="/admin/ips/marks/{{.IP}}/remove"
+            onsubmit="return confirm('解除 {{.IP}} 的标记？');">
+        <input type="hidden" name="csrf" value="{{$.Me.CSRF}}">
+        <button type="submit">解除</button>
+      </form>
+    </td>
+  </tr>
+  {{else}}
+  <tr><td colspan="7">现在没有被标记的地址。</td></tr>
   {{end}}
 </table>
 </div>

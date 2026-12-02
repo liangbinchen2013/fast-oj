@@ -107,6 +107,13 @@ const (
 	// remembers "a visitor who was not this machine showed up", so the IP features can
 	// hide themselves on a deployment where every request comes from the loopback.
 	setPublicClientSeen = "ip.public_client_seen"
+	// 动态限流的四个桶与总开关（见 ipmark.go）。和提交速率一样，它们缺行时走默认值，
+	// 显式 0 表示这一档不限——但缺行绝不能被读成"不限"，否则一次坏写就等于关掉防护。
+	setRateEnabled = "ratelimit.enabled"
+	setRateSecond  = "ratelimit.per_second"
+	setRateMinute  = "ratelimit.per_minute"
+	setRateHour    = "ratelimit.per_hour"
+	setRateDay     = "ratelimit.per_day"
 )
 
 // openSwitch is the rule every feature switch follows: only an explicit "0" closes
