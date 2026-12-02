@@ -189,7 +189,7 @@ type ipBanRow struct {
 	Blocked   uint64
 }
 
-// ipMarkRow 是"被标记的地址"表格的一行。BucketLabel 与 Mark 都是预先算好的人话，
+// ipMarkRow 是"被标记的地址"表格的一行。BucketLabel 与时间是预先算好的人话，
 // 模板里不再做映射。
 type ipMarkRow struct {
 	IP          string
