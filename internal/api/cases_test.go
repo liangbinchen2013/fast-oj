@@ -1,7 +1,9 @@
 package api
 
 import (
+	"archive/zip"
 	"bytes"
+	"io"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -571,5 +573,116 @@ func TestUploadWithoutCapAcceptsALargeArchive(t *testing.T) {
 	archive := zipOf(map[string]string{"1.in": string(body), "1.out": "ok\n"})
 	if code, page := h.uploadZipAs(setter, "/problems/P714/cases/upload", archive); code != http.StatusOK {
 		t.Fatalf("不限量时这份 %d KB 的包该收下：%d\n%s", len(archive)/1024, code, short(page))
+	}
+}
+
+func TestCaseDownloadServesTheImporterFormat(t *testing.T) {
+	h := newHarness(t)
+	setter := h.caseProblem("caseexport", "P730")
+	for _, values := range []url.Values{
+		{"name": {"sample1"}, "sample": {"1"}, "score": {"0"}, "input": {"1 2\n"}, "output": {"3\n"}},
+		{"name": {"hidden1"}, "score": {"5"}, "input": {"4 5\n"}, "output": {"9\n"}},
+	} {
+		if code, body := h.postAs(setter, "/problems/P730/cases", values); code != http.StatusOK {
+			t.Fatalf("add case = %d %s", code, short(body))
+		}
+	}
+
+	// Test data is the answer key: strangers and anonymous readers do not get it.
+	outsider := h.signIn("caseoutsider")
+	if code, _ := h.getAs(outsider, "/problems/P730/cases/download"); code != http.StatusForbidden {
+		t.Fatalf("stranger download = %d, want 403", code)
+	}
+	if code, _ := h.htmlGet("/problems/P730/cases/download", ""); code != http.StatusUnauthorized {
+		t.Fatalf("anonymous download = %d, want 401", code)
+	}
+
+	code, body, hdr := h.html(http.MethodGet, "/problems/P730/cases/download", h.adminToken(), nil, "")
+	if code != http.StatusOK {
+		t.Fatalf("download = %d %s", code, short(body))
+	}
+	if hdr.Get("Content-Type") != "application/zip" ||
+		!strings.Contains(hdr.Get("Content-Disposition"), "P730-cases.zip") {
+		t.Fatalf("headers = %v", hdr)
+	}
+	zr, err := zip.NewReader(bytes.NewReader([]byte(body)), int64(len(body)))
+	if err != nil {
+		t.Fatalf("downloaded body is not a zip: %v", err)
+	}
+	got := map[string]string{}
+	for _, f := range zr.File {
+		rc, err := f.Open()
+		if err != nil {
+			t.Fatal(err)
+		}
+		content, err := io.ReadAll(rc)
+		rc.Close()
+		if err != nil {
+			t.Fatal(err)
+		}
+		got[f.Name] = string(content)
+	}
+	want := map[string]string{
+		"sample1.in": "1 2\n", "sample1.out": "3\n",
+		"hidden1.in": "4 5\n", "hidden1.out": "9\n",
+	}
+	if len(got) != len(want) {
+		t.Fatalf("archive entries = %v", got)
+	}
+	for name, content := range want {
+		if got[name] != content {
+			t.Errorf("%s = %q, want %q", name, got[name], content)
+		}
+	}
+
+	// What was downloaded feeds straight back into the importer.
+	round := h.caseProblem("caseexport2", "P731")
+	if code, page := h.uploadZipAs(round, "/problems/P731/cases/upload", []byte(body)); code != http.StatusOK ||
+		!strings.Contains(page, "导入完成：新增 2 条") {
+		t.Fatalf("re-import = %d %s", code, short(page))
+	}
+	p := h.problem("P731")
+	tc, err := h.db.GetTestcase(ctx(), p.ID, "sample1")
+	if err != nil || !tc.IsSample {
+		t.Fatalf("re-imported sample = %+v %v", tc, err)
+	}
+	in, err := h.app.cases.Read(tc.InputRel)
+	if err != nil || string(in) != "1 2\n" {
+		t.Fatalf("re-imported body = %q %v", in, err)
+	}
+}
+
+func TestProblemPageCarriesMarkdownAndAValidActionRow(t *testing.T) {
+	h := newHarness(t)
+	author := h.signIn("mdcopy", permProblemCreate)
+	if code, body := h.postAs(author, "/problems", url.Values{
+		"pid": {"P740"}, "title": {"复制题面"}, "statement": {"# 题意\n\n求 a+b。"},
+		"time_ms": {"1000"}, "mem_mb": {"256"}, "visible": {"1"},
+	}); code != http.StatusOK {
+		t.Fatalf("create = %d %s", code, short(body))
+	}
+	if code, body := h.postAs(author, "/problems/P740/cases", url.Values{
+		"name": {"sample1"}, "sample": {"1"}, "score": {"0"}, "input": {"1 2\n"}, "output": {"3\n"},
+	}); code != http.StatusOK {
+		t.Fatalf("add sample = %d %s", code, short(body))
+	}
+
+	_, page := h.getAs(author, "/problems/P740")
+	for _, want := range []string{
+		`id="copy-markdown"`, `id="problem-markdown"`,
+		"# P740 复制题面", "求 a+b。", "### 样例 sample1",
+		`<div class="meta"><a href="/problems/P740/topics">`,
+	} {
+		if !strings.Contains(page, want) {
+			t.Errorf("题面页缺少 %q", want)
+		}
+	}
+	// A <form> cannot live inside <p>: browsers close the paragraph there and drop
+	// the 收藏 button onto its own line, which is the bug this structure fixes.
+	if strings.Contains(page, `<p class="meta"><a href="/problems/P740/topics">`) {
+		t.Error("求助贴那一行又回到了 <p> 里，收藏按钮会掉行")
+	}
+	if !strings.Contains(page, `action="/problems/P740/favorite"`) {
+		t.Error("收藏表单不见了")
 	}
 }

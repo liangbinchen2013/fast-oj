@@ -63,6 +63,9 @@
   }
 }
 * { box-sizing: border-box; }
+/* Author display rules (textarea { display: block }, ...) beat the UA [hidden]
+   sheet, so the attribute needs one explicit rule to keep working. */
+[hidden] { display: none !important; }
 html { scroll-padding-top: 1.5rem; }
 body {
   margin: 0;

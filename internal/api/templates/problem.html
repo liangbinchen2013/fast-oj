@@ -28,13 +28,14 @@
 </p>
 {{end}}
 
-<p class="meta"><a href="{{.Data.TopicsLink}}">求助贴</a> —— 不会做、WA 得莫名其妙，都在这里问。
+<div class="meta"><a href="{{.Data.TopicsLink}}">求助贴</a> —— 不会做、WA 得莫名其妙，都在这里问。
  · <a href="/problems/{{.Data.PID}}/solutions">题解</a>
+ · <button type="button" id="copy-markdown">复制 Markdown</button>
 {{if .Me}} · <form class="inline" method="post" action="/problems/{{.Data.PID}}/favorite">
   <input type="hidden" name="csrf" value="{{.Me.CSRF}}">
   {{if .Data.Contest.ID}}<input type="hidden" name="contest" value="{{.Data.Contest.ID}}">{{end}}
   <button type="submit">{{if .Data.Favorited}}取消收藏{{else}}收藏{{end}}</button>
-</form>{{end}}</p>
+</form>{{end}}</div>
 
 {{if or .Data.CanEdit .Data.CanCases}}
 <p class="meta">{{if .Data.CanEdit}}<a href="/problems/{{.Data.PID}}/edit">编辑题面</a>{{end}}
@@ -42,6 +43,7 @@
 {{end}}
 
 <article>{{.Data.Statement}}</article>
+<textarea id="problem-markdown" hidden readonly aria-hidden="true">{{.Data.StatementRaw}}</textarea>
 
 {{if .Data.Samples}}
 <h2>样例</h2>
@@ -139,4 +141,38 @@
 </table>
 </div>
 {{end}}
+
+<script>
+(function () {
+  var btn = document.getElementById('copy-markdown');
+  var raw = document.getElementById('problem-markdown');
+  if (!btn || !raw) return;
+  var reset = function () { btn.textContent = '复制 Markdown'; };
+  var done = function (ok) {
+    btn.textContent = ok ? '已复制' : '复制失败';
+    setTimeout(reset, 1600);
+  };
+  var fallback = function () {
+    var ta = document.createElement('textarea');
+    ta.value = raw.value;
+    ta.setAttribute('readonly', '');
+    ta.style.position = 'fixed';
+    ta.style.top = '-1000px';
+    ta.style.opacity = '0';
+    document.body.appendChild(ta);
+    ta.select();
+    var ok = false;
+    try { ok = document.execCommand('copy'); } catch (e) { ok = false; }
+    ta.remove();
+    done(ok);
+  };
+  btn.addEventListener('click', function () {
+    if (navigator.clipboard && window.isSecureContext) {
+      navigator.clipboard.writeText(raw.value).then(function () { done(true); }, fallback);
+      return;
+    }
+    fallback();
+  });
+})();
+</script>
 {{end}}

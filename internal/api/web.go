@@ -300,6 +300,9 @@ type problemData struct {
 	// fail, which is how 被禁止发动态 that box already behaves.
 	VerifyNotice string
 	Statement    template.HTML
+	// StatementRaw is the authored Markdown behind Statement plus the samples, for
+	// the 复制 Markdown button. It is what the author typed, not the rendered HTML.
+	StatementRaw string
 	Samples      []samplePair
 	// Attachments are the problem author's own files; the list is part of the page,
 	// the bodies are served only through /attachments/{id}.
@@ -463,11 +466,34 @@ func (s *Server) problemPage(w http.ResponseWriter, r *http.Request, a actor, p 
 		// 输入框在没有资格的那一种情况下不出现，理由写在它该在的位置上。
 		VerifyNotice: s.verifyNotice(r, a),
 		Statement:    renderMarkdownHTML(p.Statement),
+		StatementRaw: problemMarkdown(p, samples),
 		Samples:      samples,
 		Attachments:  attachmentRows(attItems),
 		Favorited:    favorited,
 		Recent:       rows,
 	})
+}
+
+// problemMarkdown rebuilds what 复制 Markdown hands the reader: the authored
+// statement, prefixed with the problem title, with the samples appended as fenced
+// blocks. Samples live in their own files, so leaving them out would make the
+// copied document an incomplete problem.
+func problemMarkdown(p store.Problem, samples []samplePair) string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "# %s %s\n\n", p.PID, p.Title)
+	b.WriteString(strings.TrimRight(p.Statement, " \t\r\n"))
+	for _, s := range samples {
+		// The fence grows past any backtick run in the data so a sample cannot end
+		// the code block early.
+		fence := "```"
+		for strings.Contains(s.In, fence) || strings.Contains(s.Out, fence) {
+			fence += "`"
+		}
+		fmt.Fprintf(&b, "\n\n### 样例 %s\n\n输入\n\n%s\n%s\n%s\n\n输出\n\n%s\n%s\n%s\n",
+			s.Name, fence, strings.TrimRight(s.In, "\n"), fence,
+			fence, strings.TrimRight(s.Out, "\n"), fence)
+	}
+	return b.String()
 }
 
 // --- submission list ---

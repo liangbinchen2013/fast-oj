@@ -96,6 +96,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /problems/{key}/cases", s.handleCasesPage)
 	mux.HandleFunc("POST /problems/{key}/cases", s.handleCaseCreate)
 	mux.HandleFunc("POST /problems/{key}/cases/upload", s.handleCaseUpload)
+	mux.HandleFunc("GET /problems/{key}/cases/download", s.handleCaseDownload)
 	mux.HandleFunc("POST /problems/{key}/cases/batch", s.handleCasesBatch)
 	mux.HandleFunc("POST /problems/{key}/cases/wipe", s.handleCaseWipe)
 	mux.HandleFunc("POST /problems/{key}/judge_program", s.handleJudgeProgram)
@@ -430,6 +431,7 @@ func (s *Server) handleAbout(w http.ResponseWriter, r *http.Request) {
 		"  GET  /problems/{key}/cases    用例管理页（owner 或 testcase.manage）",
 		"  POST /problems/{key}/cases    加一条用例",
 		"  POST /problems/{key}/cases/upload  批量导入用例 zip",
+		"  GET  /problems/{key}/cases/download  下载全部用例 zip（与导入同格式）",
 		"  POST /problems/{key}/cases/{id}/edit|delete  改用例 / 删用例",
 		"  POST /problems/{key}/cases/batch   批量改分值与捆绑（一次保存整张表）",
 		"  POST /problems/{key}/cases/wipe    清空用例",

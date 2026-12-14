@@ -1,8 +1,10 @@
 package api
 
 import (
+	"archive/zip"
 	"errors"
 	"fmt"
+	"mime"
 	"net/http"
 	"net/url"
 	"sort"
@@ -608,6 +610,79 @@ func (s *Server) handleCaseWipe(w http.ResponseWriter, r *http.Request) {
 	}
 	s.log.Info("cases wiped", "pid", p.PID, "removed", n, "by", a.User.Handle)
 	s.casesDone(w, r, p, fmt.Sprintf("已清空用例（%d 条）", n))
+}
+
+// handleCaseDownload streams every case back in the shape the importer accepts:
+// <name>.in / <name>.out pairs, samples included. Scores and groups are not in
+// the archive because the importer neither reads nor writes them from files.
+func (s *Server) handleCaseDownload(w http.ResponseWriter, r *http.Request) {
+	_, p, ok := s.requireCaseAccess(w, r, r.PathValue("key"))
+	if !ok {
+		return
+	}
+	cases, err := s.db.ListTestcases(r.Context(), p.ID, false)
+	if err != nil {
+		s.writeStoreError(w, r, err)
+		return
+	}
+	if len(cases) == 0 {
+		s.backToCases(w, r, p, "还没有用例，没有可下载的数据")
+		return
+	}
+	// Pre-flight the files so a missing one is a page error instead of a zip that
+	// silently lacks one side of a pair.
+	for _, tc := range cases {
+		for _, rel := range []string{tc.InputRel, tc.OutputRel} {
+			if _, err := s.cases.Size(rel); err != nil {
+				s.backToCases(w, r, p, "用例 "+tc.Name+" 的文件缺失，先修好再下载")
+				return
+			}
+		}
+	}
+	w.Header().Set("Content-Type", "application/zip")
+	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("Content-Disposition", mime.FormatMediaType("attachment",
+		map[string]string{"filename": p.PID + "-cases.zip"}))
+	zw := zip.NewWriter(w)
+	for _, tc := range cases {
+		name := exportCaseName(tc.Name)
+		for _, part := range []struct{ ext, rel string }{
+			{".in", tc.InputRel},
+			{".out", tc.OutputRel},
+		} {
+			body, err := s.cases.Read(part.rel)
+			if err != nil {
+				// The headers are already out; a 500 cannot replace the stream, so
+				// the entry is logged and the zip is closed truncated.
+				s.log.Error("case export read", "pid", p.PID, "name", tc.Name, "rel", part.rel, "err", err)
+				_ = zw.Close()
+				return
+			}
+			f, err := zw.Create(name + part.ext)
+			if err != nil {
+				s.log.Error("case export entry", "pid", p.PID, "name", tc.Name, "err", err)
+				_ = zw.Close()
+				return
+			}
+			if _, err := f.Write(body); err != nil {
+				s.log.Error("case export write", "pid", p.PID, "name", tc.Name, "err", err)
+				_ = zw.Close()
+				return
+			}
+		}
+	}
+	if err := zw.Close(); err != nil {
+		s.log.Error("case export close", "pid", p.PID, "err", err)
+		return
+	}
+	s.log.Info("cases exported", "pid", p.PID, "cases", len(cases))
+}
+
+// exportCaseName flattens what a crafted zip import can store. The importer keeps
+// base names, but a backslash survives path.Base and some Windows extractors read
+// it as a separator, which would let an exported entry escape the unzip folder.
+func exportCaseName(name string) string {
+	return strings.NewReplacer(`\`, "_", "/", "_").Replace(name)
 }
 
 // casesDone is the one redirect every case write ends with, so the flash always

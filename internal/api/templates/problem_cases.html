@@ -82,8 +82,8 @@
   <p><input type="submit" value="加用例"></p>
 </form>
 
-<h2>批量导入 zip</h2>
-<p class="meta">包里放 <code>名字.in</code> 与 <code>名字.out</code> 成对的文件；同名覆盖已有那条的内容，新名字排在后面。</p>
+<h2>批量导入 / 下载 zip</h2>
+<p class="meta">包里放 <code>名字.in</code> 与 <code>名字.out</code> 成对的文件；同名覆盖已有那条的内容，新名字排在后面。下载得到同样格式的包（含样例），可以存档或搬到别的题；分值、组名不在包里。</p>
 <form method="post" enctype="multipart/form-data" action="/problems/{{.Data.PID}}/cases/upload">
   <input type="hidden" name="csrf" value="{{.Me.CSRF}}">
   <div class="row">
@@ -91,6 +91,7 @@
       <input type="file" name="cases" accept=".zip" required>
     </div>
     <input type="submit" value="导入">
+    <a class="button button-secondary" href="/problems/{{.Data.PID}}/cases/download">下载全部用例 zip</a>
   </div>
 </form>
 
